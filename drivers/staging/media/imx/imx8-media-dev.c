@@ -8,6 +8,7 @@
 
 #include <linux/bug.h>
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/clk-provider.h>
 #include <linux/device.h>
 #include <linux/errno.h>
@@ -1108,6 +1109,17 @@ static int mxc_md_probe(struct platform_device *pdev)
 			dev_warn(&mxc_md->pdev->dev, "Sensor register failed\n");
 			return ret;
 		}
+
+		/*
+		 * The async notifier register call above returns before the
+		 * async-matched subdevs (the Arducam Pivariety, probed over
+		 * I2C) are necessarily linked: link_status below can read
+		 * stale. Known temporary workaround from ArduCAM's own
+		 * driver submission (PR #5 on the archived
+		 * linux-imx-lf-5.15.71): a fixed 1 s wait, not a real
+		 * wait-for-completion. Revisit if it proves flaky or too slow.
+		 */
+		usleep_range(1000 * 1000, 1000 * 1000);
 
 		if (!mxc_md->link_status) {
 			if (mxc_md->valid_num_sensors > 0) {

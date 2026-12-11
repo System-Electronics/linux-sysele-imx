@@ -119,6 +119,7 @@ static int mxc_isi_pipeline_enable(struct mxc_isi_cap_dev *isi_cap, bool enable)
 	struct media_device *mdev = entity->graph_obj.mdev;
 	struct media_graph graph;
 	struct v4l2_subdev *subdev;
+	struct v4l2_subdev *sensor_subdev = NULL;
 	int ret = 0;
 
 	mutex_lock(&mdev->graph_mutex);
@@ -147,12 +148,32 @@ static int mxc_isi_pipeline_enable(struct mxc_isi_cap_dev *isi_cap, bool enable)
 			continue;
 		}
 
+		/*
+		 * Stream the sensor last: on the Arducam Pivariety, calling
+		 * s_stream on it before the rest of the pipeline is linked
+		 * and streaming leaves the ISI side out of sync. Deferring
+		 * it to the end of the walk fixes this; from ArduCAM's own
+		 * driver submission (PR #5 on the now-archived
+		 * linux-imx-lf-5.15.71), ported here unchanged.
+		 */
+		if (entity->function == MEDIA_ENT_F_CAM_SENSOR) {
+			sensor_subdev = subdev;
+			continue;
+		}
+
 		ret = v4l2_subdev_call(subdev, video, s_stream, enable);
 		if (ret < 0 && ret != -ENOIOCTLCMD) {
 			dev_err(dev, "subdev %s s_stream failed\n", subdev->name);
 			break;
 		}
 	}
+
+	if (sensor_subdev) {
+		ret = v4l2_subdev_call(sensor_subdev, video, s_stream, enable);
+		if (ret < 0 && ret != -ENOIOCTLCMD)
+			dev_err(dev, "subdev %s s_stream failed\n", sensor_subdev->name);
+	}
+
 	mutex_unlock(&mdev->graph_mutex);
 	media_graph_walk_cleanup(&graph);
 
